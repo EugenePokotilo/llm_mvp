@@ -1,0 +1,41 @@
+# Build results
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+[Aa]rtifacts/
+
+# User-specific files
+*.user
+*.userosscache
+*.suo
+*.userprefs
+*.cache
+
+# Visual Studio / Rider
+.vs/
+.idea/
+*.sln.docstates
+
+# NuGet
+*.nupkg
+*.snupkg
+*.nuget.props
+*.nuget.targets
+
+# Test results
+TestResults/
+
+# API Keys - IMPORTANT: Never commit real API keys
+wwwroot/appsettings.json
+appsettings.*.json
+!appsettings.example.json
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor files
+*.swp
+*.swo
+*~

@@ -1,0 +1,59 @@
+promt:
+please review my docx document provided by my product team. Analyse it thorougly as I will ask you questions about different parts of it. 
+
+I am an solution architect and request to me is to analyse how can we integrate with each of LLMs. So finaly in the table "Порівняльна таблиця LLM" I will add one mor column that describe  techincal integratin details.
+
+Please give me the next right now:
+1. the list of features we gonna support in our system to integrate with ai
+2. what properties should I consider when compare
+3. Add your comparison table and details How to
+
+response:
+
+I've reviewed the PRD for the QPM AI Content Assistant. It's a well-structured document that clearly defines the MVP goals, focusing smartly on system prompts and contextual awareness rather than open-ended, free-form generation. As a Solution Architect, mapping these business requirements to technical API integrations is a critical next step.
+
+Here is the breakdown you requested based on the document and technical best practices for LLM integrations.
+
+### 1. Features to Support for AI Integration
+
+Based on the PRD, your backend AI-Service will need to support the following core features:
+
+* **AI Titles Assistant:** Generates 3 to 5 title options based on up to 300 characters of the description or the existing title.
+* **AI Description Assistant (Structured Completion):** Automatically expands a short draft (20–300 characters) into a fully structured text using specific entity templates (e.g., Objectives, Tasks, Defects).
+* **Context Aggregation:** The backend must gather and pass hierarchical context to the model, including Stream details, Objective properties, and Predecessor/Successor dependencies.
+* **AI Editing (Context Menu):** Supports targeted actions on highlighted text, including Rewrite, Make Shorter/Longer, Change Tone (Formal/Friendly), Fix Spelling & Grammar, and Summarize.
+* **Centralized System Prompts:** A managed library of system templates and role instructions (e.g., "Act as an experienced Product Owner") that guide the LLM's output format and tone.
+* **Cost Control & Token Logging:** Strict logging of input and output tokens per request, aggregated by user and company, with a mechanism to disable the assistant if limits are breached.
+* **Data Sanitization (Pre-flight Check):** A RegEx-based masking system to intercept and redact sensitive information (like IP addresses or PII) before it reaches the external LLM provider.
+
+---
+
+### 2. Properties to Consider for Model Comparison
+
+When evaluating the LLM providers for your platform architecture, the PRD highlights several mandatory technical criteria:
+
+* **Speed / Latency:** The round-trip time from request to visual UI display must be under 5 seconds for 95% of queries.
+* **Cost vs. Quality Balance:** The chosen model must provide high-quality English generation while remaining financially predictable.
+* **Context Window (Tokens):** The model must support the token payload required for deep hierarchical context (e.g., passing multiple tasks and distant ancestors).
+* **Security & Privacy:** The provider must offer a strict "Non-Retention Policy" ensuring your business data is not retained for model training.
+* **Structured Output Capabilities:** The API must reliably return formats (like JSON, Gherkin, or User Stories) that integrate cleanly with your Rich Text Editor.
+
+---
+
+### 3. Updated LLM Comparison Table with Integration Details
+
+Here is your original comparison table, enhanced with a new column detailing the architectural integration approach for each model.
+
+| Модель / Розробник | Контекст (токени) | Task 1: Описи (MVI + Ієрархія) | Task 2: Тайтли (MVI + Context) | Вартість | Особливість | Technical Integration Details |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Gemini 3.0 Pro** | 10,000,000 | Еталон. Найкращий аналіз крос-функціональних зв'язків. | Надпотужна. Враховує архітектурні залежності. | Висока | Режим "Deep Reasoning" для аналізу прогалин у вимогах. | Integrate via **Google Cloud Vertex AI** or the **Google GenAI SDK**. Map the "Product Owner" role to the `systemInstruction` parameter and utilize `responseMimeType: "application/json"` if strict front-end mapping is required. |
+| **Gemini 3.0 Flash** | 1,000,000 | Відмінна. Найвища швидкість для технічних структур. | Еталон. Миттєва відповідь для інтерфейсу. | Низька | Найкраща для масової генерації описів "на льоту". | Same REST/SDK integration as Pro. Highly recommended for the AI Titles Assistant to easily meet the strict <5-second latency requirement. |
+| **Claude 3.5 Sonnet** | 200,000 | Найкраща якість. Створює найбільш професійні та живі тексти. | Відмінно. Лаконічні назви без зайвої "води". | Середня | Ідеальна для User Stories та складної документації. | Integrate via the **Anthropic Messages API** or AWS Bedrock. The role definition must be passed into the explicit `system` parameter. Requires careful prompt optimization due to the smaller context window. |
+| **GPT-4o** | 128,000 | Дуже добра. Стабільна логіка та бізнес-синтез. | Дуже добра. Надійне розширення тайтлів. | Висока | Стабільний стандарт для бізнес-логіки. | Integrate via the **OpenAI API** or Azure OpenAI (ideal for strict enterprise Non-Retention compliance). Use the `/v1/chat/completions` endpoint, assigning your template to the `developer` or `system` role. |
+| **GPT-4o mini** | 128,000 | Посередня. Може пропускати деталі з predecessor. | Добра. Дуже дешево і швидко для простих заголовків. | Дуже низька | Мінімальна затримка та стабільний JSON mode. | A drop-in replacement for GPT-4o using the exact same API and payload structure, simply changing the `model` parameter. |
+| **Gemini 2.5 Flash** | 1,000,000 | Добра. Надійна робота з великим контекстом. | Дуже добра. Швидка та стабільна. | Дуже низька | Перевірений баланс "адаптивного мислення" для QPM. | Supported on current Vertex AI setups; uses standard generative language REST/gRPC endpoints. |
+| **Gemini 1.5 Pro** | 2,000,000 | Висока. Глибокий аналіз великих масивів даних. | Посередня. Довго генерує відповідь для тайтлів. | Сер./Вис. | Добре знаходить дрібні деталі у великому контексті. | Uses the `v1beta` API version. Slower latency means it will struggle to meet the 5-second UI constraint for quick edits. |
+
+---
+
+Would you like me to draft a JSON payload structure showing exactly how your AI-Service should construct the `System Prompt` and `Predecessor Hierarchy` for one of these specific models?

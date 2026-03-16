@@ -1,0 +1,411 @@
+﻿@page "/"
+@using LlmIntegrationDemo.Models
+@using LlmIntegrationDemo.Services
+@inject LlmProviderFactory ProviderFactory
+@inject PresetService PresetService
+
+<PageTitle>LLM Integration Demo</PageTitle>
+
+<div class="container-fluid mt-4">
+    <h1 class="mb-4">🤖 LLM Integration Testing Platform</h1>
+    
+    <div class="row">
+        <!-- Left Panel: Configuration -->
+        <div class="col-md-4">
+            <div class="card mb-3">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0">Provider Selection</h5>
+                </div>
+                <div class="card-body">
+                    @foreach (var provider in ProviderFactory.GetAllProviders())
+                    {
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="radio" name="provider" id="@provider.ProviderType"
+                                   checked="@(selectedProvider == provider.ProviderType)"
+                                   @onchange="@(() => selectedProvider = provider.ProviderType)">
+                            <label class="form-check-label" for="@provider.ProviderType">
+                                <strong>@provider.ProviderName</strong>
+                                @if (!provider.IsConfigured())
+                                {
+                                    <span class="badge bg-warning text-dark ms-2">Not Configured</span>
+                                }
+                                <br />
+                                <small class="text-muted">Context: @(provider.MaxContextTokens.ToString("N0")) tokens</small>
+                            </label>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-header bg-success text-white">
+                    <h5 class="mb-0">AI Feature</h5>
+                </div>
+                <div class="card-body">
+                    @foreach (var feature in Enum.GetValues<AiFeatureType>())
+                    {
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="radio" name="feature" id="@feature"
+                                   checked="@(selectedFeature == feature)"
+                                   @onchange="@(() => selectedFeature = feature)">
+                            <label class="form-check-label" for="@feature">
+                                @GetFeatureDisplayName(feature)
+                            </label>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header bg-info text-white">
+                    <h5 class="mb-0">Presets</h5>
+                </div>
+                <div class="card-body" style="max-height: 400px; overflow-y: auto;">
+                    @foreach (var preset in presets)
+                    {
+                        <button class="btn btn-outline-info btn-sm w-100 mb-2 text-start" @onclick="@(() => LoadPreset(preset))">
+                            <strong>@preset.Name</strong>
+                            <br />
+                            <small class="text-muted">@preset.Description</small>
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <!-- Middle Panel: Input -->
+        <div class="col-md-4">
+            <div class="card h-100">
+                <div class="card-header bg-secondary text-white">
+                    <h5 class="mb-0">Input</h5>
+                </div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">Title</label>
+                        <input type="text" class="form-control" @bind="currentItem.Title" placeholder="Task title (leave empty for generation)">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">Description / Draft</label>
+                        <textarea class="form-control" rows="4" @bind="currentItem.Description" placeholder="Task description or draft text"></textarea>
+                    </div>
+
+                    @if (selectedFeature >= AiFeatureType.Rewrite)
+                    {
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Selected Text (for editing features)</label>
+                            <textarea class="form-control" rows="3" @bind="selectedText" placeholder="Text to rewrite/edit"></textarea>
+                        </div>
+                    }
+
+                    <div class="mb-3">
+                        <h6>Hierarchical Context</h6>
+                        @if (currentItem.Parent != null)
+                        {
+                            <div class="alert alert-light p-2 mb-2">
+                                <strong>@GetTypeIcon(currentItem.Parent.Type) @currentItem.Parent.Type:</strong> @currentItem.Parent.Title
+                                @if (currentItem.Parent.Parent != null)
+                                {
+                                    <div class="mt-1 ms-3">
+                                        <small><strong>@GetTypeIcon(currentItem.Parent.Parent.Type) @currentItem.Parent.Parent.Type:</strong> @currentItem.Parent.Parent.Title</small>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <small class="text-muted">No parent context</small>
+                        }
+
+                        @if (currentItem.Predecessors.Any())
+                        {
+                            <div class="mt-2">
+                                <strong>Predecessors:</strong>
+                                @foreach (var pred in currentItem.Predecessors)
+                                {
+                                    <div class="alert alert-light p-1 mb-1">
+                                        <small>• @pred.Title</small>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    <button class="btn btn-primary w-100" @onclick="ExecuteRequest" disabled="@isLoading">
+                        @if (isLoading)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2"></span>
+                            <text>Processing...</text>
+                        }
+                        else
+                        {
+                            <text>🚀 Execute AI Request</text>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Panel: Results -->
+        <div class="col-md-4">
+            <div class="card h-100">
+                <div class="card-header bg-dark text-white">
+                    <h5 class="mb-0">Results</h5>
+                </div>
+                <div class="card-body" style="max-height: 800px; overflow-y: auto;">
+                    @if (lastResponse != null)
+                    {
+                        @if (lastResponse.Success)
+                        {
+                            <div class="alert alert-success">
+                                <strong>✓ Success</strong>
+                                @if (!lastResponse.ParsedSuccessfully)
+                                {
+                                    <span class="badge bg-warning text-dark ms-2">⚠ Parsed with fallback</span>
+                                }
+                            </div>
+
+                            @if (!string.IsNullOrEmpty(lastResponse.ParsingWarning))
+                            {
+                                <div class="alert alert-warning">
+                                    <small><strong>⚠️ Parsing Note:</strong> @lastResponse.ParsingWarning</small>
+                                </div>
+                            }
+
+                            <!-- Parsed Results (Always Visible) -->
+                            <div class="mb-3">
+                                <h6 class="text-primary border-bottom pb-2">📋 Parsed Results</h6>
+                                @if (lastResponse.MultipleResults != null && lastResponse.MultipleResults.Any())
+                                {
+                                    <div class="mb-2">
+                                        <small class="text-muted">Generated @lastResponse.MultipleResults.Count title(s):</small>
+                                    </div>
+                                    @foreach (var (result, index) in lastResponse.MultipleResults.Select((r, i) => (r, i + 1)))
+                                    {
+                                        <div class="card mb-2">
+                                            <div class="card-body p-2">
+                                                <strong>@index.</strong> @result
+                                            </div>
+                                        </div>
+                                    }
+                                }
+                                else if (!string.IsNullOrEmpty(lastResponse.Result))
+                                {
+                                    <div class="card bg-light">
+                                        <div class="card-body">
+                                            <pre style="white-space: pre-wrap; word-wrap: break-word; margin: 0;">@lastResponse.Result</pre>
+                                        </div>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="text-muted">
+                                        <small>No result content</small>
+                                    </div>
+                                }
+                            </div>
+
+                            <!-- Metrics -->
+                            <div class="mb-3">
+                                <h6 class="text-primary border-bottom pb-2">📊 Metrics</h6>
+                                <table class="table table-sm table-borderless mb-0">
+                                    <tbody>
+                                        <tr>
+                                            <td class="text-muted"><small>Response Time:</small></td>
+                                            <td><small><strong>@lastResponse.ResponseTime.TotalSeconds.ToString("F2")s</strong></small></td>
+                                        </tr>
+                                        <tr>
+                                            <td class="text-muted"><small>Input Tokens:</small></td>
+                                            <td><small>@lastResponse.InputTokens.ToString("N0")</small></td>
+                                        </tr>
+                                        <tr>
+                                            <td class="text-muted"><small>Output Tokens:</small></td>
+                                            <td><small>@lastResponse.OutputTokens.ToString("N0")</small></td>
+                                        </tr>
+                                        <tr>
+                                            <td class="text-muted"><small>Total Tokens:</small></td>
+                                            <td><small><strong>@((lastResponse.InputTokens + lastResponse.OutputTokens).ToString("N0"))</strong></small></td>
+                                        </tr>
+                                        <tr>
+                                            <td class="text-muted"><small>Est. Cost:</small></td>
+                                            <td><small><strong>$@lastResponse.EstimatedCost.ToString("F6")</strong></small></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <!-- Final Prompt (Expandable, Collapsed by Default) -->
+                            <div class="mb-3">
+                                <button class="btn btn-sm btn-outline-secondary w-100 text-start" @onclick="TogglePrompt">
+                                    @if (showPrompt)
+                                    {
+                                        <span>▼</span>
+                                    }
+                                    else
+                                    {
+                                        <span>▶</span>
+                                    }
+                                    <strong> Final Prompt Sent to LLM</strong>
+                                </button>
+                                @if (showPrompt)
+                                {
+                                    <div class="card mt-2">
+                                        <div class="card-body p-2">
+                                            <div class="mb-2">
+                                                <small class="text-muted"><strong>System Prompt:</strong></small>
+                                                <pre style="white-space: pre-wrap; word-wrap: break-word; font-size: 0.75rem; margin: 0; background: #f8f9fa; padding: 8px; border-radius: 4px;">@lastResponse.SystemPrompt</pre>
+                                            </div>
+                                            <div>
+                                                <small class="text-muted"><strong>User Prompt:</strong></small>
+                                                <pre style="white-space: pre-wrap; word-wrap: break-word; font-size: 0.75rem; margin: 0; background: #f8f9fa; padding: 8px; border-radius: 4px;">@lastResponse.UserPrompt</pre>
+                                            </div>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+
+                            <!-- Raw LLM Response (Expandable, Collapsed by Default) -->
+                            <div class="mb-3">
+                                <button class="btn btn-sm btn-outline-info w-100 text-start" @onclick="ToggleRawResponse">
+                                    @if (showRawResponse)
+                                    {
+                                        <span>▼</span>
+                                    }
+                                    else
+                                    {
+                                        <span>▶</span>
+                                    }
+                                    <strong> Raw LLM Response</strong>
+                                </button>
+                                @if (showRawResponse)
+                                {
+                                    <div class="card mt-2 bg-light">
+                                        <div class="card-body p-2">
+                                            <pre style="white-space: pre-wrap; word-wrap: break-word; font-size: 0.75rem; margin: 0; max-height: 400px; overflow-y: auto;">@lastResponse.RawResponse</pre>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="alert alert-danger">
+                                <strong>✗ Error</strong>
+                                <p class="mb-0 mt-2">@lastResponse.ErrorMessage</p>
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <div class="text-center text-muted mt-5">
+                            <p>No results yet. Select a preset and execute a request.</p>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private LlmProvider selectedProvider = LlmProvider.Gemini30Flash;
+    private AiFeatureType selectedFeature = AiFeatureType.GenerateTitles;
+    private WorkItem currentItem = new();
+    private string selectedText = "";
+    private List<WorkItemPreset> presets = new();
+    private LlmResponse? lastResponse;
+    private bool isLoading = false;
+    private bool showPrompt = false;
+    private bool showRawResponse = false;
+
+    protected override void OnInitialized()
+    {
+        presets = PresetService.GetPresets();
+        if (presets.Any())
+        {
+            LoadPreset(presets[0]);
+        }
+    }
+
+    private void LoadPreset(WorkItemPreset preset)
+    {
+        currentItem = new WorkItem
+        {
+            Title = preset.WorkItem.Title,
+            Description = preset.WorkItem.Description,
+            Type = preset.WorkItem.Type,
+            Parent = preset.WorkItem.Parent,
+            Predecessors = preset.WorkItem.Predecessors,
+            Successors = preset.WorkItem.Successors
+        };
+        selectedText = "";
+    }
+
+    private async Task ExecuteRequest()
+    {
+        isLoading = true;
+        lastResponse = null;
+        StateHasChanged();
+
+        try
+        {
+            var provider = ProviderFactory.GetProvider(selectedProvider);
+            
+            var request = new LlmRequest
+            {
+                FeatureType = selectedFeature,
+                CurrentItem = currentItem,
+                SelectedText = string.IsNullOrEmpty(selectedText) ? null : selectedText,
+                MaxTokens = selectedFeature == AiFeatureType.GenerateTitles ? 500 : 2000
+            };
+
+            lastResponse = await provider.ExecuteAsync(request);
+        }
+        catch (Exception ex)
+        {
+            lastResponse = new LlmResponse
+            {
+                Success = false,
+                ErrorMessage = $"Unhandled exception: {ex.Message}"
+            };
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private string GetFeatureDisplayName(AiFeatureType feature) => feature switch
+    {
+        AiFeatureType.GenerateTitles => "📝 Generate Titles (3-5 options)",
+        AiFeatureType.ExpandDescription => "📄 Expand Description",
+        AiFeatureType.Rewrite => "✏️ Rewrite Text",
+        AiFeatureType.MakeShorter => "📉 Make Shorter",
+        AiFeatureType.MakeLonger => "📈 Make Longer",
+        AiFeatureType.ChangeToneFormal => "🎩 Change Tone: Formal",
+        AiFeatureType.ChangeToneFriendly => "😊 Change Tone: Friendly",
+        AiFeatureType.FixGrammar => "✔️ Fix Grammar & Spelling",
+        AiFeatureType.Summarize => "📋 Summarize",
+        _ => feature.ToString()
+    };
+
+    private string GetTypeIcon(WorkItemType type) => type switch
+    {
+        WorkItemType.Stream => "🌊",
+        WorkItemType.Objective => "🎯",
+        WorkItemType.Task => "✅",
+        WorkItemType.Defect => "🐛",
+        _ => "•"
+    };
+
+    private void TogglePrompt()
+    {
+        showPrompt = !showPrompt;
+    }
+
+    private void ToggleRawResponse()
+    {
+        showRawResponse = !showRawResponse;
+    }
+}
